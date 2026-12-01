@@ -132,3 +132,51 @@ class TestEfficiencies:
         # assert
         assert np.nanmax(res) <= 1
         assert np.nanmin(res) >= 0
+
+    @staticmethod
+    def test_lowlist1982_coalescence_efficiency_raindrop_pair(backend_class=CPU):
+        # arrange
+        d_s, d_l = 0.0715 * si.cm, 0.18 * si.cm
+        particulator = Particulator(
+            n_sd=2,
+            environment=Box(dv=1, dt=1, backend=backend_class()),
+            attributes={
+                "volume": np.asarray([np.pi / 6 * d_s**3, np.pi / 6 * d_l**3]),
+                "multiplicity": np.ones(2),
+            },
+            dynamics=(
+                Coalescence(
+                    coalescence_efficiency=LowList1982Ec(),
+                    collision_kernel=Geometric(),
+                ),
+            ),
+        )
+        eff = particulator.PairwiseStorage.from_ndarray(np.asarray([-1.0]))
+        is_first_in_pair = particulator.PairIndicator(length=2)
+        is_first_in_pair.indicator = particulator.Storage.from_ndarray(
+            np.asarray([True, False])
+        )
+
+        # act
+        particulator.dynamics["Collision"].compute_coalescence_efficiency(
+            eff, is_first_in_pair
+        )
+
+        # assert (Low & List 1982a, Eq. 4.5)
+        const = particulator.formulae.constants
+        v_term = particulator.attributes["relative fall velocity"].to_ndarray()
+        masses = particulator.attributes["water mass"].to_ndarray()
+        s_c = const.PI * const.sgm_w * (d_s**3 + d_l**3) ** (2 / 3)
+        e_t = (
+            0.5
+            * (masses[0] * masses[1] / (masses[0] + masses[1]))
+            * (v_term[1] - v_term[0]) ** 2
+            + const.PI * const.sgm_w * (d_s**2 + d_l**2)
+            - s_c
+        )
+        expected = (
+            0.778
+            * (1 + d_s / d_l) ** (-2)
+            * np.exp(-2.61e6 * const.sgm_w * e_t**2 / s_c)
+        )
+        np.testing.assert_allclose(eff.to_ndarray(), [expected], rtol=1e-6)
